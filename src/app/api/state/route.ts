@@ -9,7 +9,7 @@ export const POST = api(async ({ ws, req }) => {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Oops(415, "This is a zip file. Open it on your computer and add the text file inside.");
   if (bytes.includes(0)) throw new Oops(415, "This does not look like a production file. It should be plain text.");
-  const name = file.name.replace(/[\u0000-\u001f\u007f/\\]/g, "_").slice(0, 200), out = addStateFile(ws, name, new TextDecoder("windows-1252").decode(bytes));
-  ws.record("state.added", name, undefined, `${out.leases.length} leases`);
+  const name = file.name.replace(/[\u0000-\u001f\u007f/\\]/g, "_").slice(0, 200), { replaced, ...out } = addStateFile(ws, name, new TextDecoder("windows-1252").decode(bytes));
+  ws.record("state.added", name, replaced.length ? { replaced } : undefined, `${out.leases.length} leases`);
   return out;
 });

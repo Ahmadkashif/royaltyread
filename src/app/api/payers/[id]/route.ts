@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { assertCanDelete } from "@/product/finished";
+import { WHY } from "@/product/kept";
 import type { PayerRow } from "@/product/records";
 import { api } from "@/server/api";
 import { Oops } from "@/server/errors";
@@ -8,7 +10,7 @@ export const PATCH = api(async ({ ws, params, body }) => {
   ws.record("payer.changed", is.name, { name: was.name, address: was.address, owner_no: was.owner_no }, { name: is.name, address: is.address, owner_no: is.owner_no });
 });
 export const DELETE = api(({ ws, params }) => {
-  const p = ws.data.get<PayerRow>("payer", params.id, "That payer");
+  const p = ws.data.get<PayerRow>("payer", params.id, "That payer"); assertCanDelete(ws, p, WHY.payer);
   if (ws.data.list("statement", { where: { payer_id: p.id } }).length) throw new Oops(409, "This payer has statements. Delete those first.");
-  ws.data.remove("payer", p.id); ws.record("payer.deleted", p.name);
+  ws.data.remove("payer", p.id); ws.record("payer.deleted", p.name, { address: p.address, owner_no: p.owner_no });
 });

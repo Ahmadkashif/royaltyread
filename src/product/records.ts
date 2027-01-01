@@ -10,13 +10,15 @@ import type { Charge, Place, Product, Stub, Sums } from "../engine/stub/types.ts
 import { db } from "../server/db.ts";
 import { Oops } from "../server/errors.ts";
 import type { Scoped } from "../server/scoped.ts";
+import type { Finished } from "./finished.ts";
+import { saidOf } from "./kept.ts";
 
-export type PayerRow = { id: string; name: string; address: string; owner_no: string; charges: string; created_at: string };
-export type LeaseRow = { id: string; name: string; number: string; county: string; state: string; legal: string; clause: string; state_lease_id: string | null; confirmed_by: string | null; confirmed_at: string | null };
-export type StateLeaseRow = { id: string; source: "file" | "typed"; code: string; name: string; api: string; field: string; operator: string; county: string; legal: string; file_name: string; created_at: string };
-export type StatementRow = { id: string; payer_id: string | null; state: "draft" | "checked"; how: "text" | "picture" | "table" | "typed"; file_id: string | null; file_name: string; check_no: string; check_date: string; total: number | null; other: string; reading: string; pages: string; checked_by: string | null; checked_at: string | null; created_at: string };
+export type PayerRow = { id: string; name: string; address: string; owner_no: string; charges: string; created_at: string } & Finished;
+export type LeaseRow = { id: string; name: string; number: string; county: string; state: string; legal: string; clause: string; state_lease_id: string | null; confirmed_by: string | null; confirmed_at: string | null } & Finished;
+export type StateLeaseRow = { id: string; source: "file" | "typed"; code: string; name: string; api: string; field: string; operator: string; county: string; legal: string; file_name: string; created_at: string } & Finished;
+export type StatementRow = { id: string; payer_id: string | null; state: "draft" | "checked"; how: "text" | "picture" | "table" | "typed"; file_id: string | null; file_name: string; check_no: string; check_date: string; total: number | null; other: string; reading: string; pages: string; checked_by: string | null; checked_at: string | null; created_at: string } & Finished;
 export type SaleRow = { id: string; statement_id: string; lease_id: string; position: number; printed: string; month: string; product: Product; volume: number | null; price: number | null; gross: number | null; decimal: number | null; owner_gross: number | null; owner_net: number | null; charges: string; sums: string; place: string | null };
-export type LetterRow = { id: string; payer_id: string; lease_id: string; owner_name: string; owner_address: string; dated: string; months: string; asks: string; note: string; body: string; question_key: string; mailed_on: string | null; tracking: string; received_on: string | null; answered_on: string | null; answer_note: string; created_at: string };
+export type LetterRow = { id: string; payer_id: string; lease_id: string; owner_name: string; owner_address: string; dated: string; months: string; asks: string; note: string; body: string; question_key: string; mailed_on: string | null; tracking: string; received_on: string | null; answered_on: string | null; answer_note: string; created_at: string } & Finished;
 export type AnswerRow = { id: string; key: string; status: "asked" | "settled"; title: string; note: string; by_name: string; updated_at: string };
 export type StoredPage = Omit<Page, "picture"> & { file: string | null };
 
@@ -132,6 +134,7 @@ export function saveStatement(ws: W & { userName: string }, id: string, d: State
   const sums = d.lines.map(trySums), bad = sums.flatMap((x, i) => (x.price === false || x.share === false || x.net === false ? [i + 1] : []));
   const added = Math.round((d.lines.reduce((t, l) => t + (l.ownerNet ?? 0), 0) + d.other.reduce((t, o) => t + o.amount, 0)) * 100) / 100, off = Math.abs(added - d.total) > 0.011 + 0.001 * d.lines.length;
   if ((bad.length || off) && !d.asPrinted) throw new Oops(409, [bad.length ? `The sums on line${bad.length > 1 ? "s" : ""} ${bad.slice(0, 12).join(", ")} do not work out.` : "", off ? `The lines come to $${added.toFixed(2)}, but the check is $${d.total.toFixed(2)}.` : "", "Compare them with the statement. If it is printed that way, tick the box to keep it as printed."].filter(Boolean).join(" "), "sums");
+  const was = s.state === "checked" ? JSON.stringify(saidOf(ws.data, s)) : null;
   return db().transaction(() => {
     const payer = d.payerId ? ws.data.get<PayerRow>("payer", d.payerId, "That payer") : ws.data.insert<PayerRow>("payer", { name: d.payerName, owner_no: d.ownerNo });
     if (!d.again) {
@@ -152,7 +155,8 @@ export function saveStatement(ws: W & { userName: string }, id: string, d: State
     });
     for (const [k, v] of clash) if (v) words[k] = JSON.parse(v); else delete words[k];
     ws.data.update("payer", payer.id, { charges: words, ...(d.ownerNo ? { owner_no: d.ownerNo } : {}) });
-    ws.data.update("statement", id, { payer_id: payer.id, state: "checked", check_no: d.checkNo, check_date: d.checkDate, total: d.total, other: d.other, checked_by: ws.userName, checked_at: new Date().toISOString() });
+    const now = ws.data.update<StatementRow>("statement", id, { payer_id: payer.id, state: "checked", check_no: d.checkNo, check_date: d.checkDate, total: d.total, other: d.other, checked_by: ws.userName, checked_at: new Date().toISOString() });
+    if (was && was !== JSON.stringify(saidOf(ws.data, now))) ws.data.insert("checked_statement", { statement_id: id, said: was, checked_by: s.checked_by ?? "", checked_at: s.checked_at ?? "", changed_by: ws.userName });
     return { id, first: s.state === "draft" };
   })();
 }
@@ -168,14 +172,19 @@ export function addStateFile(ws: W, name: string, words: string) {
   return db().transaction(() => {
     const had = new Map(ws.data.list<StateLeaseRow>("state_lease", { where: { source: "file" }, limit: MANY }).map((l) => [l.code, l]));
     if (had.size + f.leases.filter((l) => !had.has(l.leaseId)).length > 500) throw new Oops(409, "You already have 500 state leases. Remove some you do not need first.");
+    const held = db().prepare("select volume from state_figure where state_lease_id = ? and month = ? and product = ?"), replaced: { lease: string; month: string; product: string; volume: number }[] = [];
     const put = db().prepare("insert into state_figure (id, workspace_id, state_lease_id, month, product, volume) values (?, ?, ?, ?, ?, ?) on conflict (state_lease_id, month, product) do update set volume = excluded.volume");
     const at = new Map<string, string>();
     for (const l of f.leases) {
       const row = { source: "file", code: l.leaseId, name: l.name || `Lease ${l.leaseId}`, api: l.api, field: l.field, operator: l.operator, county: l.county, legal: l.legal, file_name: name };
       at.set(l.leaseId, had.has(l.leaseId) ? ws.data.update<StateLeaseRow>("state_lease", had.get(l.leaseId)!.id, row).id : ws.data.insert<StateLeaseRow>("state_lease", row).id);
     }
-    for (const x of f.figures) put.run(randomUUID(), ws.id, at.get(x.leaseId), x.month, x.product, x.volume);
-    return { leases: f.leases.map((l) => ({ id: at.get(l.leaseId)!, name: l.name })), figures: f.figures.length, skipped: f.skipped };
+    for (const x of f.figures) {
+      const old = held.get(at.get(x.leaseId), x.month, x.product) as { volume: number } | undefined;
+      if (old && old.volume !== x.volume) replaced.push({ lease: x.leaseId, month: x.month, product: x.product, volume: old.volume });
+      put.run(randomUUID(), ws.id, at.get(x.leaseId), x.month, x.product, x.volume);
+    }
+    return { leases: f.leases.map((l) => ({ id: at.get(l.leaseId)!, name: l.name })), figures: f.figures.length, skipped: f.skipped, replaced };
   })();
 }
 export const asStateLease = (r: StateLeaseRow): StateLease => ({ leaseId: r.id, name: r.name, code: r.code, api: r.api, field: r.field, operator: r.operator, county: r.county, legal: r.legal });
@@ -185,13 +194,14 @@ export const FiguresIn = z.object({ figures: z.array(z.object({ month: Month, pr
 export function typeFigures(ws: W & { userName: string }, leaseId: string, given: z.infer<typeof FiguresIn>["figures"]) {
   return db().transaction(() => {
     const lease = ws.data.get<LeaseRow>("lease", leaseId, "That lease"), now = lease.state_lease_id ? ws.data.find<StateLeaseRow>("state_lease", lease.state_lease_id) : undefined;
+    const before = now?.source === "typed" ? ws.data.list<{ month: string; product: string; volume: number }>("state_figure", { where: { state_lease_id: now.id }, order: "month", limit: MANY }).map(({ month, product, volume }) => ({ month, product, volume })) : [];
     const own = now?.source === "typed" ? now : ws.data.insert<StateLeaseRow>("state_lease", { source: "typed", name: lease.name, county: lease.county });
     for (const g of given) {
       if (g.volume === null) db().prepare("delete from state_figure where workspace_id = ? and state_lease_id = ? and month = ? and product = ?").run(ws.id, own.id, g.month, g.product);
       else db().prepare("insert into state_figure (id, workspace_id, state_lease_id, month, product, volume) values (?, ?, ?, ?, ?, ?) on conflict (state_lease_id, month, product) do update set volume = excluded.volume").run(randomUUID(), ws.id, own.id, g.month, g.product, g.volume);
     }
     ws.data.update("lease", leaseId, { state_lease_id: own.id, confirmed_by: ws.userName, confirmed_at: new Date().toISOString() });
-    return own.id;
+    return before;
   })();
 }
 

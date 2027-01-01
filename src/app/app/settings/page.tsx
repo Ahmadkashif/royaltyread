@@ -3,6 +3,8 @@ import Link from "next/link";
 import { product } from "@config";
 import { Do, InviteForm, RenameForm } from "@/client/account-forms";
 import { PayerForm } from "@/client/payer-form";
+import { askOwner, canDelete } from "@/product/finished";
+import { WHY } from "@/product/kept";
 import type { PayerRow } from "@/product/records";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
@@ -26,7 +28,7 @@ export default async function Page() {
   const s = standing(ws.id);
   const others = workspacesOf(ws.userId).filter((w) => w.id !== ws.id);
   const payers = ws.data.list<PayerRow>("payer", { order: "name", limit: 1000 });
-  const payerCards = payers.length > 0 && <section className="sheet" aria-labelledby="payers"><h2 id="payers">Payers</h2><p>The address goes on your letters.</p>{payers.map((p) => <details key={p.id}><summary>{p.name}</summary><PayerForm id={p.id} name={p.name} address={p.address} number={p.owner_no} /></details>)}</section>;
+  const payerCards = payers.length > 0 && <section className="sheet" aria-labelledby="payers"><h2 id="payers">Payers</h2><p>The address goes on your letters.</p>{payers.map((p) => <details key={p.id}><summary>{p.name}</summary><PayerForm id={p.id} name={p.name} address={p.address} number={p.owner_no} keep={canDelete(ws, p) ? undefined : `${WHY.payer} ${askOwner(ws)}`} /></details>)}</section>;
   if (ws.sample) return <><h1>Workspace</h1><div className="split even"><div>{payerCards}<Zone ws={ws} /></div><div><section className="sheet" aria-labelledby="rec"><h2 id="rec">Your records</h2><p>Every change is written down, with who made it.</p><p><Link className="button quiet" href="/app/history">See the history of changes</Link></p></section><section className="sheet" aria-labelledby="own"><h2 id="own">Use your own statements</h2><p>With an account you can invite family or an accountant, download everything, and choose a plan after the free trial.</p><p><Link className="button" href="/sign-up">Create an account</Link></p></section></div></div></>;
   return (
     <>
