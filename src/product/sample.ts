@@ -71,5 +71,5 @@ export function sampleStateFile(checks: SampleCheck[]): string {
   checks.filter((c) => c.payer === GAS).forEach((c, i) => { const l = c.lines[0]!; rows.push(u(l.month, "G", Math.round(l.volume * (1.03 + 0.01 * wave(i, 8)))), v(l.month, "G", Math.round(1900 + 200 * wave(i, 9)))); });
   return `${rows.join("\r\n")}\r\n`;
 }
-export const sampleMonth = (today = new Date()) => addMonths(today.toISOString().slice(0, 7), -1);
+export const sampleMonth = (today: string) => addMonths(today.slice(0, 7), -1);
 export const sampleTitle = (c: SampleCheck) => `${c.payer.split(" ").slice(0, 2).join(" ")} ${say(c.date.slice(0, 7))}.pdf`;

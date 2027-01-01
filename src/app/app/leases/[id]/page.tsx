@@ -7,6 +7,7 @@ import { compare, suggest } from "@/engine/money/state";
 import { asStateLease, book, type LeaseRow, type StateLeaseRow, stateFigures } from "@/product/records";
 import { decimal, nice, say, usd } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
+import { dayOf } from "@/server/zone";
 import { Beside, Lines } from "../../parts";
 
 export const metadata: Metadata = { title: "Lease" };
@@ -22,7 +23,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <p className="back"><Link href="/app/leases">Leases</Link></p>
       <div className="row apart"><div><h1>{l.name}</h1><p>{[l.county && `${l.county} County`, l.state].filter(Boolean).join(", ")}{l.number && `. Payer's number ${l.number}`}{l.legal && `. ${l.legal}`}</p></div>{lines.length === 0 && <Do path={`/api/leases/${id}`} method="DELETE" then="/app/leases" confirm={`Delete ${l.name}?`}>Delete</Do>}</div>
       <section className="sheet" aria-labelledby="vol"><h2 id="vol">Your volumes beside the state&apos;s</h2>
-        {mine ? <><p>Matched to <b>{mine.source === "typed" ? "the figures you typed in" : `${mine.name}, ${mine.county} County`}</b>{mine.operator && `, operated by ${mine.operator.replace(/\.$/, "")}`}. {l.confirmed_by} confirmed it on {nice(l.confirmed_at!)}. <Match id={id} to={null}>Undo this match</Match></p>
+        {mine ? <><p>Matched to <b>{mine.source === "typed" ? "the figures you typed in" : `${mine.name}, ${mine.county} County`}</b>{mine.operator && `, operated by ${mine.operator.replace(/\.$/, "")}`}. {l.confirmed_by} confirmed it on {nice(dayOf(ws, l.confirmed_at!))}. <Match id={id} to={null}>Undo this match</Match></p>
           {(["oil", "gas"] as const).map((p) => { const r = rows.filter((x) => x.product === p); return r.some((x) => x.paid !== null) ? <Beside key={p} rows={r} product={p} name={l.name} /> : null; })}
           <p><small>Produced is not the same as sold. Oil waits in tanks, and some gas is used on the lease. Small differences are normal. A gap that lasts for months is worth asking about.</small></p></>
         : offers.length ? <><p>Which state lease is this? Compare the name, county and volumes. We use none of them until you choose.</p><ul className="list offers">{offers.map((o) => <li key={o.lease.leaseId}><b>{o.lease.name}</b><small>{o.lease.county} County, {o.lease.operator}</small><p>{[...o.reasons, ...o.against].map((r) => (/[.]$/.test(r) ? r : `${r}.`)).join(" ")}</p><Match id={id} to={o.lease.leaseId}>This is the one</Match></li>)}</ul></>

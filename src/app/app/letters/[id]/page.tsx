@@ -6,13 +6,14 @@ import { DatesForm, LetterForm } from "@/client/letter-form";
 import { ASKS } from "@/engine/money/letter";
 import { standingOf, stops, wordsOf } from "@/product/letters";
 import { book, letterMonths, type LetterRow } from "@/product/records";
-import { nice, say, today } from "@/product/words";
+import { nice, say } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
+import { today } from "@/server/zone";
 
 export const metadata: Metadata = { title: "Letter" };
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params, ws = await pageWorkspace(), l = ws.data.find<LetterRow>("letter", id); if (!l) notFound();
-  const b = book(ws), payer = b.payers.find((p) => p.id === l.payer_id)!, s = standingOf(l, today()), missing = l.mailed_on ? [] : stops(ws.data, l), mine: string[] = JSON.parse(l.months), months = [...new Set([...letterMonths(l.dated), ...mine])].sort().reverse();
+  const b = book(ws), payer = b.payers.find((p) => p.id === l.payer_id)!, s = standingOf(l, today(ws)), missing = l.mailed_on ? [] : stops(ws.data, l), mine: string[] = JSON.parse(l.months), months = [...new Set([...letterMonths(l.dated), ...mine])].sort().reverse();
   const paid = new Set(b.checks.filter((c) => c.payerId === l.payer_id).flatMap((c) => c.lines.filter((x) => x.lease === l.lease_id).map((x) => x.month)));
   return (
     <>
