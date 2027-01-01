@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { assertCanDelete } from "@/product/finished";
+import { WHY } from "@/product/kept";
 import { emptyLease, type LeaseRow } from "@/product/records";
 import { api } from "@/server/api";
 import { Oops } from "@/server/errors";
@@ -9,7 +11,7 @@ export const PATCH = api(async ({ ws, params, body }) => {
   ws.record("lease.changed", is.name, pick(was), pick(is)); return { lease: is };
 });
 export const DELETE = api(({ ws, params }) => {
-  const l = ws.data.get<LeaseRow>("lease", params.id, "That lease");
+  const l = ws.data.get<LeaseRow>("lease", params.id, "That lease"); assertCanDelete(ws, l, WHY.lease);
   if (!emptyLease(ws, l.id)) throw new Oops(409, "This lease has sales on a statement. Move or delete those first.");
-  ws.data.remove("lease", l.id); ws.record("lease.deleted", l.name);
+  ws.data.remove("lease", l.id); ws.record("lease.deleted", l.name, { number: l.number, county: l.county, state: l.state, legal: l.legal, clause: l.clause });
 });

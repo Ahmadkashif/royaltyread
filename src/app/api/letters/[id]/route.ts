@@ -1,3 +1,5 @@
+import { assertCanDelete } from "@/product/finished";
+import { WHY } from "@/product/kept";
 import { LetterChange, LetterDates, setDates, wordsOf } from "@/product/letters";
 import type { LeaseRow, LetterRow, PayerRow } from "@/product/records";
 import { api } from "@/server/api";
@@ -18,8 +20,12 @@ export const PATCH = api(async ({ ws, params, body }) => {
 });
 /** When it was mailed, received and answered. */
 export const PUT = api(async ({ ws, params, body }) => {
-  const l = ws.data.get<LetterRow>("letter", params.id, "That letter"), given = await body(LetterDates), was = { mailed: l.mailed_on, received: l.received_on, answered: l.answered_on };
-  const is = ws.data.update<LetterRow>("letter", l.id, setDates(ws.data, l, given, today(ws)));
-  ws.record(is.mailed_on && !l.mailed_on ? "letter.mailed" : !is.mailed_on && l.mailed_on ? "letter.unmailed" : is.answered_on && !l.answered_on ? "letter.answered" : "letter.dated", about(l, ws.data.find<LeaseRow>("lease", l.lease_id)), was, { mailed: is.mailed_on, received: is.received_on, answered: is.answered_on });
+  const l = ws.data.get<LetterRow>("letter", params.id, "That letter"), given = await body(LetterDates), was = { mailed: l.mailed_on, received: l.received_on, answered: l.answered_on, tracking: l.tracking, note: l.answer_note };
+  const is = db().transaction(() => {
+    const now = ws.data.update<LetterRow>("letter", l.id, setDates(ws.data, l, given, today(ws)));
+    if (l.mailed_on && !now.mailed_on) ws.data.insert("mailed_letter", { letter_id: l.id, body: l.body, mailed_on: l.mailed_on, tracking: l.tracking, received_on: l.received_on, answered_on: l.answered_on, answer_note: l.answer_note, back_by: ws.userName });
+    return now;
+  })();
+  ws.record(is.mailed_on && !l.mailed_on ? "letter.mailed" : !is.mailed_on && l.mailed_on ? "letter.unmailed" : is.answered_on && !l.answered_on ? "letter.answered" : "letter.dated", about(l, ws.data.find<LeaseRow>("lease", l.lease_id)), was, { mailed: is.mailed_on, received: is.received_on, answered: is.answered_on, tracking: is.tracking, note: is.answer_note });
 });
-export const DELETE = api(({ ws, params }) => { const l = ws.data.remove<LetterRow>("letter", params.id, "That letter"); ws.record("letter.deleted", about(l, ws.data.find<LeaseRow>("lease", l.lease_id))); });
+export const DELETE = api(({ ws, params }) => { const l = ws.data.get<LetterRow>("letter", params.id, "That letter"); assertCanDelete(ws, l, WHY.letter); const words = wordsOf(ws.data, l); ws.data.remove("letter", l.id); ws.record("letter.deleted", about(l, ws.data.find<LeaseRow>("lease", l.lease_id)), { words, mailed: l.mailed_on, received: l.received_on, answered: l.answered_on, tracking: l.tracking, note: l.answer_note }); });

@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { Do } from "@/client/account-forms";
 import { LeaseForm, Match, TypeFigures, Words } from "@/client/lease-forms";
 import { compare, suggest } from "@/engine/money/state";
+import { askOwner, canDelete } from "@/product/finished";
+import { WHY } from "@/product/kept";
 import { asStateLease, book, type LeaseRow, type StateLeaseRow, stateFigures } from "@/product/records";
 import { decimal, nice, say, usd } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
@@ -21,7 +23,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (
     <>
       <p className="back"><Link href="/app/leases">Leases</Link></p>
-      <div className="row apart"><div><h1>{l.name}</h1><p>{[l.county && `${l.county} County`, l.state].filter(Boolean).join(", ")}{l.number && `. Payer's number ${l.number}`}{l.legal && `. ${l.legal}`}</p></div>{lines.length === 0 && <Do path={`/api/leases/${id}`} method="DELETE" then="/app/leases" confirm={`Delete ${l.name}?`}>Delete</Do>}</div>
+      <div className="row apart"><div><h1>{l.name}</h1><p>{[l.county && `${l.county} County`, l.state].filter(Boolean).join(", ")}{l.number && `. Payer's number ${l.number}`}{l.legal && `. ${l.legal}`}</p></div>{lines.length === 0 && (canDelete(ws, l) ? <Do path={`/api/leases/${id}`} method="DELETE" then="/app/leases" confirm={`Delete ${l.name}?`}>Delete</Do> : <p><small>{WHY.lease} {askOwner(ws)}</small></p>)}</div>
       <section className="sheet" aria-labelledby="vol"><h2 id="vol">Your volumes beside the state&apos;s</h2>
         {mine ? <><p>Matched to <b>{mine.source === "typed" ? "the figures you typed in" : `${mine.name}, ${mine.county} County`}</b>{mine.operator && `, operated by ${mine.operator.replace(/\.$/, "")}`}. {l.confirmed_by} confirmed it on {nice(dayOf(ws, l.confirmed_at!))}. <Match id={id} to={null}>Undo this match</Match></p>
           {(["oil", "gas"] as const).map((p) => { const r = rows.filter((x) => x.product === p); return r.some((x) => x.paid !== null) ? <Beside key={p} rows={r} product={p} name={l.name} /> : null; })}
