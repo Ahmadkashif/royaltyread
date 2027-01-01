@@ -200,3 +200,23 @@ test("wrong password says so", async ({ page }) => {
 test("every public page is accessible and fits the screen", async ({ page }) => {
   for (const path of site) { await page.goto(path); await checkPage(page); }
 });
+
+test("two checks of one day are looked at together", async ({ page }) => {
+  await signUp(page, "Owner", "Two Checks");
+  const call = (method: string, path: string, body?: object) => page.evaluate(async ([m, p, b]) => { const r = await fetch(p!, { method: m, headers: { "content-type": "application/json" }, body: b }); if (!r.ok) throw new Error(await r.text()); return r.json(); }, [method, path, body && JSON.stringify(body)]);
+  let payerId = "", leaseId = "", last = "";
+  for (const [checkDate, checkNo, month, volume] of [["2026-08-25", "1", "2026-07", 100], ["2026-09-25", "2", "2026-08", 100], ["2026-09-25", "3", "2026-08", 200], ["2026-10-25", "4", "2026-09", 100]] as const) {
+    last = (await call("POST", "/api/statements", { typed: true })).statement.id;
+    await call("PUT", `/api/statements/${last}`, { payerId, payerName: "Example Oil Co", checkDate, checkNo, total: volume, lines: [{ leaseId, leaseName: "Becker", printed: "BECKER|1", month, product: "oil", volume, price: 64, gross: volume * 64, decimal: 0.015625, ownerGross: volume, ownerNet: volume, charges: [] }] });
+    payerId = (await call("GET", "/api/payers")).payers[0].id; leaseId = (await call("GET", "/api/leases")).leases[0].id;
+    if (checkNo === "3") { await page.goto("/app"); await expect(page.locator(".big")).toHaveText("$300.00"); await expect(page.getByText("2 checks together")).toBeVisible(); await checkPage(page); }
+  }
+  await page.goto(`/app/statements/${last}`);
+  await expect(page.getByText(/^This check is \$200\.00 smaller than the 2 checks of .* together\./)).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: /^2 checks of/ })).toBeVisible();
+  await checkPage(page);
+  await page.goto("/app/statements"); await checkPage(page);
+  await page.getByRole("row", { name: /2 checks together/ }).first().getByRole("link").first().click();
+  await expect(page.getByText(/Example Oil Co sent 2 checks dated .*, so we look at them together\. They come to \$300\.00\. Together they are \$200\.00 larger than the one of/)).toBeVisible();
+  await checkPage(page);
+});

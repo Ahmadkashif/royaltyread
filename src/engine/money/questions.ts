@@ -33,24 +33,28 @@ export function questions(checks: Check[], names: Map<string, string>, state: Ma
 
     for (const product of new Set(mine.map((l) => l.product))) {
       const ls = mine.filter((l) => l.product === product), regular = ls.filter((l) => (l.volume ?? 0) >= 0 && (l.ownerNet ?? 0) >= 0)
-      for (let i = 1; i < regular.length; i++) {
-        const a = regular[i - 1]!, b = regular[i]!
+      // By month sold, not by check: a late payment for an older month must not read as if it came after a newer one. One month paid twice stays in the order paid.
+      const byMonth = [...regular].sort((a, b) => a.month.localeCompare(b.month)), order = (a: Paid, b: Paid) => a.checkDate.localeCompare(b.checkDate) || a.month.localeCompare(b.month)
+      for (let i = 1; i < byMonth.length; i++) {
+        const a = byMonth[i - 1]!, b = byMonth[i]!
         if (a.decimal !== null && b.decimal !== null && Math.abs(a.decimal - b.decimal) > 5e-7) out.push({ key: `decimal:${b.id}`, kind: 'decimal', lease, title: `Your share of ${named(lease)} changed`, why: `It was ${a.decimal} for ${say(a.month)} and ${b.decimal} for ${say(b.month)}.`, note: 'A share can change after a sale, an inheritance, a new unit or a title correction. The payer can say which.', lines: [a.id, b.id], months: [b.month], asks: ['identity'] })
       }
-      // Deductions, against the months before.
-      const known = new Set<string>()
-      regular.forEach((l, i) => {
-        const now = l.charges.filter((c) => c.kind === 'deduction' && c.amount > 0)
-        const fresh = now.filter((c) => !known.has(c.code || 'Deduction'))
-        if (i > 0 && fresh.length) { const name = list(fresh.map((c) => c.code ? c.code.toLowerCase() : 'a deduction')); out.push({ key: `new:${l.id}`, kind: 'new-deduction', lease, title: `A new charge on ${named(lease)}: ${name}`, why: `${usd(cents(fresh.reduce((t, c) => t + c.amount, 0)))} came out of your share for ${say(l.month)}. It is not on the earlier statements you added.`, note: 'Whether a charge is allowed depends on the words of your lease.', lines: [l.id, regular[i - 1]!.id], months: [l.month], asks: ['deductions'] }) }
-        else if (i > 0) {
-          const past = regular.slice(Math.max(0, i - 6), i).filter((p) => p.ownerGross), rate = past.reduce((t, p) => t + ded(p), 0) / past.reduce((t, p) => t + p.ownerGross!, 0)
-          const is = l.ownerGross ? ded(l) / l.ownerGross : 0, prev = regular[i - 1]!, justBefore = prev.ownerGross ? ded(prev) / prev.ownerGross : 0
-          // A jump is asked about once, in the month it came.
-          if (past.length && Number.isFinite(rate) && rate > 0 && is - justBefore > 0.05 && is - rate > 0.05 && ded(l) - rate * l.ownerGross! >= 1) out.push({ key: `larger:${l.id}`, kind: 'larger-deduction', lease, title: `Deductions took a larger part of ${named(lease)}`, why: `They took ${Math.round(is * 100)}% of your share for ${say(l.month)}, or ${usd(ded(l))}. Before that they took about ${Math.round(rate * 100)}%.`, note: 'Some charges are fixed amounts, so they take a larger part when prices are low.', lines: [l.id, ...past.map((p) => p.id)], months: [l.month], asks: ['deductions'] })
-        }
+      // A new charge is one that no earlier statement has. Inside one day the months sold decide.
+      const known = new Set<string>(), fresh = new Set<string>()
+      regular.toSorted(order).forEach((l, i, paid) => {
+        const now = l.charges.filter((c) => c.kind === 'deduction' && c.amount > 0), novel = now.filter((c) => !known.has(c.code || 'Deduction'))
+        if (i > 0 && novel.length) { fresh.add(l.id); const name = list(novel.map((c) => c.code ? c.code.toLowerCase() : 'a deduction')); out.push({ key: `new:${l.id}`, kind: 'new-deduction', lease, title: `A new charge on ${named(lease)}: ${name}`, why: `${usd(cents(novel.reduce((t, c) => t + c.amount, 0)))} came out of your share for ${say(l.month)}. It is not on the earlier statements you added.`, note: 'Whether a charge is allowed depends on the words of your lease.', lines: [l.id, paid[i - 1]!.id], months: [l.month], asks: ['deductions'] }) }
         now.forEach((c) => known.add(c.code || 'Deduction'))
       })
+      // A larger part taken out, against up to six lines of earlier months. A jump is asked about once, in the month it came.
+      const jumped = new Set<string>()
+      for (const l of byMonth) {
+        const past = byMonth.filter((p) => p.month < l.month).slice(-6), prev = past.at(-1)
+        if (!prev || fresh.has(l.id) || jumped.has(l.month)) continue
+        const sums = past.filter((p) => p.ownerGross), rate = sums.reduce((t, p) => t + ded(p), 0) / sums.reduce((t, p) => t + p.ownerGross!, 0)
+        const is = l.ownerGross ? ded(l) / l.ownerGross : 0, justBefore = prev.ownerGross ? ded(prev) / prev.ownerGross : 0
+        if (sums.length && Number.isFinite(rate) && rate > 0 && is - justBefore > 0.05 && is - rate > 0.05 && ded(l) - rate * l.ownerGross! >= 1) { jumped.add(l.month); out.push({ key: `larger:${l.id}`, kind: 'larger-deduction', lease, title: `Deductions took a larger part of ${named(lease)}`, why: `They took ${Math.round(is * 100)}% of your share for ${say(l.month)}, or ${usd(ded(l))}. Before that they took about ${Math.round(rate * 100)}%.`, note: 'Some charges are fixed amounts, so they take a larger part when prices are low.', lines: [l.id, ...sums.map((p) => p.id)], months: [l.month], asks: ['deductions'] }) }
+      }
       // Late: 60 days after the end of the month of sale (K.S.A. 55-1614), 120 for a new well.
       const paidOnce = new Set<string>(), late: Paid[] = []
       for (const l of ls) { if (!paidOnce.has(l.month) && (l.volume ?? 0) > 0 && l.checkDate > addDays(lastDay(l.month), 60)) late.push(l); paidOnce.add(l.month) }

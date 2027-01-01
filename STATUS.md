@@ -24,8 +24,8 @@ The folder was copied without build output, installed from the lock file and run
 |---|---|
 | Dependency audit | 0 known problems |
 | Types | no errors |
-| Unit and API tests | 110 of 110 pass on 2027-01-01 |
-| Browser tests, laptop and phone at 360 px, with accessibility checks | 14 of 14 pass on 2027-01-01 |
+| Unit and API tests | 116 of 116 pass on 2027-01-01 |
+| Browser tests, laptop and phone at 360 px, with accessibility checks | 16 of 16 pass on 2027-01-01 |
 | Lighthouse, home, phone and laptop | 100 performance, 100 accessibility, 100 best practices, 100 search |
 | Lighthouse, pricing, phone and laptop | 99 and 100 performance, 100 for the rest |
 | Lighthouse, method, phone and laptop | 98 and 100 performance, 100 for the rest |
@@ -50,8 +50,12 @@ The folder was copied without build output, installed from the lock file and run
 - [ ] `CONTACT_EMAIL`, `AUTH_SECRET`, `APP_URL`, `SMTP_URL` and the Stripe keys. Without Stripe keys the app takes no money and says so.
 - [ ] An encrypted disk and daily backups on the server.
 
+## Fixed on 2027-01-01
+- Two checks of one payer on one day stood in a random order. So the next check could be compared with either one. They now count as one payment: both are compared together with the payment before and the one after, and the page says so.
+- A question could run backwards, such as "It was 0.02 for August and 0.015625 for July". A changed share and a larger deduction are now looked for by the month sold, not by the check. A charge is new when no earlier statement has it. Inside one day the month sold decides.
+
 ## Changed in the shared kit
-The notes example, the Files page and the public share pages were taken out. The route that makes share links is still there and refuses every request, because no table is listed for sharing. The home, website and account pages have our own design. Nothing in `src/server` was changed.
+The notes example, the Files page and the public share pages were taken out. The route that makes share links is still there and refuses every request, because no table is listed for sharing. The home, website and account pages have our own design. In `src/server/scoped.ts`, `list` can keep rows with the same value in the order they were added.
 
 ## Usage data
 Next.js and the Stripe library can send usage data. Both are switched off (`tests/api/usage-data.test.ts`). `onnxruntime-node` can send usage data to Microsoft. It is switched off before the library loads (`tests/unit/telemetry.test.ts`).

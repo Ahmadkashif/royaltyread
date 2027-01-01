@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { explain } from '../../src/engine/money/change.ts'
+import { explain, payDays } from '../../src/engine/money/change.ts'
 import { answerDue, letter, problems } from '../../src/engine/money/letter.ts'
 import { cents } from '../../src/engine/money/month.ts'
 import { questions } from '../../src/engine/money/questions.ts'
@@ -35,6 +35,14 @@ describe('why a check changed', () => {
     const c = explain(check('2', '2026-08-25', [line({ month: '2026-07' }), line({ month: '2026-06', volume: -1000 }), line({ month: '2026-06', volume: 1100 })]), check('1', '2026-07-25', [line()]))
     expect(c.parts).toMatchObject([{ reason: 'corrections', amount: 37.5 }])
   })
+  it('takes checks of one day as one payment', () => {
+    const one = check('1', '2026-07-25', [line()]), two = check('2', '2026-07-25', [line({ lease: 'B' })], [{ label: 'Interest', amount: 2 }]), next = check('3', '2026-08-25', [line({ month: '2026-07' }), line({ lease: 'B', month: '2026-07', volume: 800 })])
+    for (const cs of [[one, two, next], [two, one, next]]) {
+      const days = payDays(cs), c = explain(days[1]!, days[0]!, days.slice(0, 1))
+      expect(days.map((d) => [d.total, d.of.length])).toEqual([[752, 2], [675, 1]]); expect(c.difference).toBe(-77)
+      expect(c.parts.map((p) => [p.reason, p.lease, p.amount])).toEqual([['volume', 'B', -75], ['other', '', -2]])
+    }
+  })
   it('says when a lease started or stopped paying', () => {
     const c = explain(check('2', '2026-08-25', [line({ lease: 'B', month: '2026-07' })]), check('1', '2026-07-25', [line({ price: 4 })]))
     expect(c.parts.map((p) => [p.reason, p.amount])).toEqual([['stopped', -500], ['started', 375]])
@@ -68,6 +76,28 @@ describe('questions', () => {
   it('finds a new charge, a changed share and a late payment', () => {
     const q = ask([check('1', '2026-07-25', [line()]), check('2', '2026-11-25', [line({ month: '2026-07', decimal: 0.12, charges: [gath(30)] })])])
     expect(q.map((x) => x.kind)).toEqual(['decimal', 'new-deduction', 'late']); expect(q[1]!.asks).toEqual(['deductions'])
+  })
+  it('never asks as if a later month came before an earlier one', () => {
+    const july = check('1', '2026-09-25', [line({ month: '2026-07', charges: [gath(5)] })]), august = check('2', '2026-09-25', [line({ month: '2026-08', decimal: 0.12, charges: [gath(60), gath(9, 'Fuel')] })]), september = check('3', '2026-10-25', [line({ month: '2026-09', decimal: 0.12, charges: [gath(60), gath(9, 'Fuel')] })])
+    const both = [[july, august, september], [august, july, september]].map((cs) => ask(cs).map((q) => [q.kind, q.months, q.why]))
+    expect(both[0]).toEqual(both[1]); expect(both[0]!.map((q) => q[0])).toEqual(['decimal', 'new-deduction'])
+    expect(both[0]![0]![2]).toBe('It was 0.125 for July 2026 and 0.12 for August 2026.'); expect(both[0]![1]![2]).toContain('$9.00 came out of your share for August 2026')
+  })
+  it('asks about a larger deduction in the month it grew, whichever check of that day came first', () => {
+    const june = check('0', '2026-07-25', [line({ charges: [gath(10)] })]), july = check('1', '2026-09-25', [line({ month: '2026-07', charges: [gath(10)] })]), august = check('2', '2026-09-25', [line({ month: '2026-08', charges: [gath(60)] })])
+    for (const cs of [[june, july, august], [june, august, july]]) { const q = ask(cs); expect(q.map((x) => x.kind)).toEqual(['larger-deduction']); expect(q[0]!.why).toBe('They took 16% of your share for August 2026, or $60.00. Before that they took about 3%.'); expect(q[0]!.lines).toHaveLength(3) }
+  })
+  it('puts an older month that is paid late in its place, on any day', () => {
+    const q = ask([check('1', '2026-08-25', [line({ month: '2026-05', decimal: 0.1 }), line({ month: '2026-07', charges: [gath(10)] })]), check('2', '2026-09-25', [line({ month: '2026-06', decimal: 0.1, charges: [gath(60)] }), line({ month: '2026-08', charges: [gath(10)] })])])
+    expect(q.filter((x) => x.kind === 'decimal').map((x) => x.why)).toEqual(['It was 0.1 for June 2026 and 0.125 for July 2026.'])
+    expect(q.filter((x) => x.kind === 'new-deduction').map((x) => x.months)).toEqual([['2026-07']])
+  })
+  it('never names months backwards, in 2,000 random books', () => {
+    let s = 11; const r = (k: number) => (s = (s * 48271) % 2147483647) % k
+    for (let k = 0; k < 2000; k++) {
+      const q = ask(Array.from({ length: 2 + r(4) }, (_, i) => check(String(i), `2026-0${7 + r(2)}-25`, Array.from({ length: 1 + r(3) }, () => line({ month: `2026-0${1 + r(6)}`, decimal: r(2) ? 0.1 : 0.12, charges: r(2) ? [gath(r(90))] : [] })))))
+      for (const x of q) if (x.kind === 'decimal') { const [a, b] = [...x.why.matchAll(/for (\w+ \d{4})/g)].map((m) => +new Date(`1 ${m[1]}`)); expect(a!).toBeLessThanOrEqual(b!) }
+    }
   })
   it('does not ask about gas a little under the state figure, and does ask about a large gap', () => {
     const f = [{ month: '2026-06', product: 'gas' as const, volume: 1050 }], g = [{ ...f[0]!, volume: 1500 }]

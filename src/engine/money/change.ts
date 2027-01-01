@@ -10,6 +10,14 @@ const charge = (kind: string) => (l: Paid) => l.charges.filter((c) => c.kind ===
 const months = (ls: Paid[]) => new Set(ls.map((l) => l.month)).size
 const whole = (l: Paid) => l.volume !== null && l.volume !== 0 && l.ownerGross !== null && l.decimal !== null && l.decimal !== 0 && l.ownerNet !== null
 
+/** What one payer paid on one day. Two checks of one day are looked at together, because neither came before the other. */
+export type PayDay = Check & { of: Check[] }
+export function payDays(checks: Check[]): PayDay[] {
+  const days = new Map<string, Check[]>()
+  for (const c of checks) (days.get(c.date) ?? days.set(c.date, []).get(c.date)!).push(c)
+  return [...days.values()].map((of) => (of.length === 1 ? { ...of[0]!, of } : { ...of[0]!, id: of.map((c) => c.id).join(' '), total: cents(of.reduce((t, c) => t + c.total, 0)), other: of.flatMap((c) => c.other), lines: of.flatMap((c) => c.lines), of })).sort((a, b) => a.date.localeCompare(b.date))
+}
+
 /**
  * Why this check differs from the one before. The parts always add up to the difference, to the cent.
  * `earlier` is every older check from the payer, so that a second payment for a month already paid is called a correction.

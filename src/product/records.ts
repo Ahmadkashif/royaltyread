@@ -41,7 +41,7 @@ const tidyPayer = (s: string) => s.replace(/^\s*(payer|paid by|operator|from)\s*
 /** Everything checked so far, in the shape the engine works with. */
 export function book({ data }: W) {
   const payers = data.list<PayerRow>("payer", { order: "name", limit: MANY }), leases = data.list<LeaseRow>("lease", { order: "name", limit: MANY });
-  const statements = data.list<StatementRow>("statement", { where: { state: "checked" }, order: "check_date", limit: MANY });
+  const statements = data.list<StatementRow>("statement", { where: { state: "checked" }, order: "check_date", added: true, limit: MANY });
   const sales = data.list<SaleRow>("sale", { order: "position", limit: MANY }), at = new Map(statements.map((s) => [s.id, s]));
   const checks = new Map<string, Check>(statements.map((s) => [s.id, { id: s.id, payerId: s.payer_id ?? "", date: s.check_date, total: s.total ?? 0, other: JSON.parse(s.other), lines: [] }]));
   for (const s of sales) {
