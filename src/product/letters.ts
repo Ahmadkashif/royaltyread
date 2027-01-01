@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { addDays } from "../engine/money/month.ts";
 import { answerDue, ASKS, letter, type LetterInput, problems } from "../engine/money/letter.ts";
 import type { Ask } from "../engine/money/questions.ts";
 import type { Scoped } from "../server/scoped.ts";
@@ -20,14 +21,18 @@ export function stops(data: Scoped, l: LetterRow): string[] {
   if (i.state !== "KS") out.unshift("This letter rests on a Kansas law. This lease is marked as being in another state.");
   return out;
 }
-/** Check that the dates run in order, and keep the words from the day it was mailed. */
+/** Check that the dates run in order, and keep the words from the day it was mailed. A date that stays as it was is not checked again: after a move to a zone further west it can still be to come. */
 export function setDates(data: Scoped, l: LetterRow, d: z.infer<typeof LetterDates>, today: string): Partial<LetterRow> {
+  const was = { mailed: l.mailed_on, received: l.received_on, answered: l.answered_on };
   const now = { mailed: d.mailedOn === undefined ? l.mailed_on : d.mailedOn, received: d.receivedOn === undefined ? l.received_on : d.receivedOn, answered: d.answeredOn === undefined ? l.answered_on : d.answeredOn };
-  for (const x of Object.values(now)) if (x && x > today) throw new Oops(400, "That date is still to come.");
-  if (now.mailed) { const p = l.mailed_on ? [] : stops(data, { ...l }); if (p.length) throw new Oops(409, `Not ready to mail. ${p.join(" ")}`); if (now.mailed < l.dated) throw new Oops(400, "The mailing date is before the date on the letter."); }
+  const moved = (k: keyof typeof now) => now[k] !== was[k];
+  // After a move to a zone further west, the day before it can be tomorrow here. Today is then taken. Further ahead it was typed in, and the order holds.
+  const early = (k: keyof typeof now, first: string) => now[k]! < first && !(now[k] === today && first <= addDays(today, 1));
+  for (const k of ["mailed", "received", "answered"] as const) if (now[k] && moved(k) && now[k] > today) throw new Oops(400, "That date is still to come.");
+  if (now.mailed) { const p = l.mailed_on ? [] : stops(data, { ...l }); if (p.length) throw new Oops(409, `Not ready to mail. ${p.join(" ")}`); if (moved("mailed") && early("mailed", l.dated)) throw new Oops(400, "The mailing date is before the date on the letter."); }
   if (!now.mailed) { now.received = null; now.answered = null; }
-  if (now.received && now.received < now.mailed!) throw new Oops(400, "The letter cannot arrive before it was mailed.");
-  if (now.answered && now.answered < now.mailed!) throw new Oops(400, "The answer cannot come before the letter was mailed.");
+  if (now.received && (moved("received") || moved("mailed")) && early("received", now.mailed!)) throw new Oops(400, "The letter cannot arrive before it was mailed.");
+  if (now.answered && (moved("answered") || moved("mailed")) && early("answered", now.mailed!)) throw new Oops(400, "The answer cannot come before the letter was mailed.");
   return { mailed_on: now.mailed, received_on: now.received, answered_on: now.answered, body: now.mailed ? wordsOf(data, l) : "", ...(d.tracking === undefined ? {} : { tracking: d.tracking }), ...(d.answerNote === undefined ? {} : { answer_note: d.answerNote }) };
 }
 export type Standing = { say: "draft" | "waiting" | "late" | "answered"; due: string | null };
