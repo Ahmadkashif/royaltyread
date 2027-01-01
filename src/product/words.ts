@@ -4,7 +4,6 @@ import { type Product, productName, unit } from "../engine/money/types.ts";
 
 export const nice = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 export const shortMonth = (m: string) => new Date(`${m.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" });
-export const today = () => new Date().toISOString().slice(0, 10);
 export const signed = (x: number) => `${x > 0 ? "+" : ""}${usd(x)}`;
 export const REASON: Record<Reason, string> = { volume: "How much was sold", price: "The price", share: "Your share", taxes: "Taxes", deductions: "Deductions", started: "New on this check", stopped: "Not on this check", corrections: "Corrections of earlier months", unclear: "Not explained by the figures", other: "Other amounts on the check" };
 const each = (p: Product | null) => (p === "oil" ? "a barrel" : p === "gas" ? "an mcf" : p === "ngl" ? "a gallon" : "a unit");

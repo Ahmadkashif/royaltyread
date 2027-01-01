@@ -3,8 +3,9 @@ import Link from "next/link";
 import { suggest } from "@/engine/money/state";
 import { asked, asStateLease, book, type LetterRow, type StatementRow, type StateLeaseRow, stateFigures } from "@/product/records";
 import { standingOf } from "@/product/letters";
-import { nice, sayDay, signed, today, usd } from "@/product/words";
+import { nice, sayDay, signed, usd } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
+import { today } from "@/server/zone";
 import { AddStatement } from "@/client/add";
 import { changeOf, Checks, openOnly, Steps } from "./parts";
 
@@ -15,7 +16,7 @@ export default async function Page() {
     <><h1>Add your first statement</h1><div className="split even"><section className="sheet" aria-label="Add a statement"><AddStatement /></section>
       <div><h2>What happens next</h2><ol><li>We read the months, volumes, prices and charges from the page.</li><li>You look over what we read. We mark any line whose sums do not work out.</li><li>With two checks from one payer, you see why the second one differs, to the cent.</li><li>Add your lease&apos;s production file from the state, and we put it beside what you were paid on.</li></ol></div></div></>
   );
-  const qs = openOnly(asked(ws, b)), letters = ws.data.list<LetterRow>("letter").map((l) => ({ l, s: standingOf(l, today()) })), late = letters.filter((x) => x.s.say === "late"), waiting = letters.filter((x) => x.s.say === "waiting");
+  const qs = openOnly(asked(ws, b)), letters = ws.data.list<LetterRow>("letter").map((l) => ({ l, s: standingOf(l, today(ws)) })), late = letters.filter((x) => x.s.say === "late"), waiting = letters.filter((x) => x.s.say === "waiting");
   const state = ws.data.list<StateLeaseRow>("state_lease", { limit: 100_000 }), figures = [...stateFigures(ws).values()].flat(), open = b.leases.filter((l) => !l.confirmed_at && state.length && suggest({ name: l.name, county: l.county }, b.checks.flatMap((c) => c.lines.filter((x) => x.lease === l.id)), state.map(asStateLease), figures).length);
   const last = b.payers.map((p) => ({ p, own: b.checks.filter((c) => c.payerId === p.id) })).filter((x) => x.own.length).sort((x, y) => y.own.at(-1)!.date.localeCompare(x.own.at(-1)!.date));
   const todo = drafts.length + open.length + late.length + waiting.length + qs.length;

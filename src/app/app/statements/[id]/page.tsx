@@ -7,6 +7,7 @@ import { PrintButton } from "@/client/print-button";
 import { asked, book, draftOf, type StatementRow, type StoredPage } from "@/product/records";
 import { nice, sayDay, signed, usd } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
+import { dayOf } from "@/server/zone";
 import { changeOf, Lines, openOnly, Steps } from "../../parts";
 
 export const metadata: Metadata = { title: "Statement" };
@@ -29,7 +30,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   return (
     <>
       <p className="back"><Link href="/app/statements">Statements</Link></p>
-      <div className="row apart"><div><h1>{usd(c.total)} from {b.payerName.get(c.payerId)}</h1><p>Check of {sayDay(c.date)}{s.check_no && `, number ${s.check_no}`}. Checked by {s.checked_by} on {nice(s.checked_at!)}.</p></div>
+      <div className="row apart"><div><h1>{usd(c.total)} from {b.payerName.get(c.payerId)}</h1><p>Check of {sayDay(c.date)}{s.check_no && `, number ${s.check_no}`}. Checked by {s.checked_by} on {nice(dayOf(ws, s.checked_at!))}.</p></div>
         <div className="row"><Link className="button quiet" href={`/app/statements/${id}?edit`}>Edit</Link><PrintButton /><Do path={`/api/statements/${id}`} method="DELETE" then="/app/statements" confirm="Delete this statement and its file? This cannot be undone.">Delete</Do></div></div>
       <section className="sheet" aria-labelledby="why"><h2 id="why">Why it changed</h2>
         {x ? <><p>{x.change.difference === 0 ? "This check is the same as the one before." : <>This check is <b>{signed(x.change.difference).replace(/^[+-]/, "")} {x.change.difference < 0 ? "smaller" : "larger"}</b> than <Link href={`/app/statements/${x.before.id}`}>the one of {sayDay(x.before.date)}</Link>. The steps below add up to that, to the cent.</>}</p><Steps change={x.change} names={b.names} before={x.before} now={c} /></> : <p>This is the first check from this payer. Add an earlier or later one to see what changed between them.</p>}
