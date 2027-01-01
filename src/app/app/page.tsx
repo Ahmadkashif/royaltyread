@@ -35,8 +35,8 @@ export default async function Page() {
       {last.map(({ p, own }) => { const c = own.at(-1)!, x = changeOf(b, c); return (
         <section className="sheet" key={p.id} aria-labelledby={`p-${p.id}`}>
           <div className="row apart"><h2 id={`p-${p.id}`}>{p.name}</h2><Link className="button quiet" href={`/app/statements/${c.id}`}>Open this check</Link></div>
-          <div className="split payer"><div><p className="big">{usd(c.total)}</p><p>{sayDay(c.date)}{x && <>. {x.change.difference === 0 ? "The same as the check before." : <>That is <b>{signed(x.change.difference).replace(/^[+-]/, "")} {x.change.difference < 0 ? "less" : "more"}</b> than the check before.</>}</>}</p><Checks checks={own} name={p.name} /></div>
-          <div>{x ? <Steps change={x.change} names={b.names} before={x.before} now={c} limit={4} /> : <p>Add another check from this payer to see what changed.</p>}</div></div>
+          <div className="split payer"><div><p className="big">{usd(x.now.total)}</p><p>{sayDay(c.date)}{x.now.of.length > 1 && `, ${x.now.of.length} checks together`}{x.change && <>. {x.change.difference === 0 ? "The same as the check before." : <>That is <b>{signed(x.change.difference).replace(/^[+-]/, "")} {x.change.difference < 0 ? "less" : "more"}</b> than the check before.</>}</>}</p><Checks checks={own} name={p.name} /></div>
+          <div>{x.change && x.before ? <Steps change={x.change} names={b.names} before={x.before} now={x.now} limit={4} /> : <p>Add another check from this payer to see what changed.</p>}</div></div>
         </section>); })}
     </>
   );

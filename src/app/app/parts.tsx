@@ -1,27 +1,27 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { type Change, explain } from "@/engine/money/change";
+import { type Change, explain, type PayDay, payDays } from "@/engine/money/change";
 import type { Check, Paid } from "@/engine/money/types";
 import { productName, unit } from "@/engine/money/types";
 import { cents } from "@/engine/money/month";
 import type { Asked, Book } from "@/product/records";
 import { count, decimal, nice, REASON, say, sayDay, sentence, shortMonth, signed, usd } from "@/product/words";
 
-/** The check before this one from the same payer, and why the two differ. */
-export function changeOf(b: Book, c: Check): { before: Check; change: Change } | null {
-  const older = b.checks.filter((x) => x.payerId === c.payerId && x.id !== c.id && (x.date < c.date || (x.date === c.date && x.id < c.id)));
-  const before = older.at(-1);
-  return before ? { before, change: explain(c, before, older) } : null;
+/** The day before this one on which the same payer paid, and why the two differ. Checks of one day count together. */
+export function changeOf(b: Book, c: Check): { now: PayDay; before: PayDay | null; change: Change | null } {
+  const days = payDays(b.checks.filter((x) => x.payerId === c.payerId)), at = days.findIndex((d) => d.date === c.date), now = days[at]!, before = days[at - 1] ?? null;
+  return { now, before, change: before && explain(now, before, days.slice(0, at)) };
 }
+const headOf = (c: Check | PayDay) => ("of" in c && c.of.length > 1 ? `${c.of.length} checks of ${sayDay(c.date)}` : `Check of ${sayDay(c.date)}`);
 
 /** From the last check to this one, one step for each reason. The bars start where the one above ended. */
 export function Steps({ change, names, before, now, limit }: { change: Change; names: Map<string, string>; before: Check; now: Check; limit?: number }) {
   const parts = change.parts, shown = limit && parts.length > limit + 1 ? parts.slice(0, limit) : parts, rest = cents(parts.slice(shown.length).reduce((t, p) => t + p.amount, 0));
-  const rows: { key: string; head: string; text?: string; amount: number; from: number; to: number; end?: boolean }[] = [{ key: "from", head: `Check of ${sayDay(before.date)}`, amount: change.from, from: 0, to: change.from, end: true }];
+  const rows: { key: string; head: string; text?: string; amount: number; from: number; to: number; end?: boolean }[] = [{ key: "from", head: headOf(before), amount: change.from, from: 0, to: change.from, end: true }];
   let at = change.from;
   for (const [i, p] of shown.entries()) { rows.push({ key: `${i}`, head: REASON[p.reason], text: sentence(p, names.get(p.lease) ?? "this lease"), amount: p.amount, from: at, to: at + p.amount }); at += p.amount; }
   if (shown.length < parts.length) rows.push({ key: "rest", head: `${parts.length - shown.length} smaller reasons`, amount: rest, from: at, to: at + rest });
-  rows.push({ key: "to", head: `Check of ${sayDay(now.date)}`, amount: change.to, from: 0, to: change.to, end: true });
+  rows.push({ key: "to", head: headOf(now), amount: change.to, from: 0, to: change.to, end: true });
   // Small steps on a large check would be slivers, so the scale starts near the lowest point when it can.
   const lo = Math.min(...rows.flatMap((r) => (r.end ? [r.to] : [r.from, r.to]))), hi = Math.max(...rows.flatMap((r) => [r.from, r.to])), base = lo > 0 ? Math.max(0, lo - (hi - lo) * 0.6) : lo, wide = hi - base || 1, x = (v: number) => ((Math.max(base, Math.min(hi, v)) - base) / wide) * 100;
   return (

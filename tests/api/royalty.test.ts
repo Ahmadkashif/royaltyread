@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
+import { changeOf } from "@/app/app/parts";
+import { book } from "@/product/records";
 import { db } from "@/server/db";
+import { scoped } from "@/server/scoped";
 import { samplePdf, sampleChecks } from "@/product/sample";
 import { join, type Person, signUp, upload } from "./helpers";
 import { letter, statement, stateFile, typed } from "./isolation-cases";
@@ -108,4 +111,20 @@ test("deleting a statement removes its sales, page pictures and file", async () 
   await p.ok("DELETE", `/api/statements/${a.id}`);
   const n = (t: string) => (db().prepare(`select count(*) n from ${t} where workspace_id = ?`).get(p.ws) as { n: number }).n;
   expect([n("sale"), n("file"), n("statement")]).toEqual([0, 0, 0]);
+}, 60_000);
+
+test("two checks of one payer on one day are one payment", async () => {
+  const c = (checkDate: string, checkNo: string, month: string, volume: number, decimal: number) => { const gross = volume * 64, ownerGross = Math.round(gross * decimal * 100) / 100, ownerNet = Math.round((ownerGross - 4.33) * 100) / 100; return typed("Lease", { checkDate, checkNo, total: ownerNet, lines: [{ ...sale, leaseName: "Lease", month, volume, gross, decimal, ownerGross, ownerNet }] }); };
+  const p = await signUp(), ids = [await statement(p, c("2026-09-25", "1000", "2026-07", 100, 0.015625))];
+  const payerId = (await p.ok("GET", "/api/payers")).payers[0].id, leaseId = (await p.ok("GET", "/api/leases")).leases[0].id;
+  // Ten of one day, so that chance can't put them in the order they were added.
+  for (let i = 1; i < 10; i++) ids.push(await statement(p, { ...c("2026-09-25", `100${i}`, "2026-08", 100 + i, 0.02), payerId, lines: c("", "", "2026-08", 100 + i, 0.02).lines.map((l) => ({ ...l, leaseId })) } as never));
+  const next = await statement(p, { ...c("2026-10-25", "2000", "2026-09", 300, 0.02), payerId, lines: c("", "", "2026-09", 300, 0.02).lines.map((l) => ({ ...l, leaseId })) } as never);
+  const b = book({ id: p.ws, data: scoped(p.ws) } as never), at = (id: string) => b.checks.find((x) => x.id === id)!;
+  expect(b.checks.map((x) => x.id)).toEqual([...ids, next]);
+  const sum = Math.round(ids.reduce((t, id) => t + at(id).total, 0) * 100) / 100, x = changeOf(b, at(next));
+  expect(x.before).toMatchObject({ total: sum }); expect(x.before!.of).toHaveLength(10); expect(x.change!.difference).toBe(Math.round((at(next).total - sum) * 100) / 100);
+  for (const id of ids) expect(changeOf(b, at(id))).toMatchObject({ before: null, change: null });
+  const why = (await p.ok("GET", "/api/questions")).questions.filter((q: { kind: string }) => q.kind === "decimal").map((q: { why: string }) => q.why);
+  expect(why).toEqual(["It was 0.015625 for July 2026 and 0.02 for August 2026."]);
 }, 60_000);
